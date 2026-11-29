@@ -1,0 +1,39 @@
+{
+  "productName": "ورقة ودبوس",
+  "mainBinaryName": "waraqa-dabbous",
+  "version": "0.4.0",
+  "identifier": "app.pinvas.desktop",
+  "build": {
+    "frontendDist": "../renderer",
+    "beforeBuildCommand": "npm run build:renderer",
+    "beforeDevCommand": "npm run build:renderer"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "ورقة ودبوس",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "center": true,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

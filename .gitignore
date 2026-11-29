@@ -1,0 +1,5 @@
+node_modules
+renderer/bundle.js
+renderer/bundle.js.map
+src-tauri/target
+src-tauri/gen

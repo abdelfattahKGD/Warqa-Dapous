@@ -1,0 +1,119 @@
+:root{
+  --bg:#fff;--canvas:#F1F2F6;--border:#E3E5EB;--text:#1B1D22;--muted:#4B5060;
+  --accent:#4F46E5;--accent-soft:#EEF0FF;--accent-text:#3730A3;--grid:#C5C9D6;--card:#fff;--danger:#B91C1C;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#1E2026;--canvas:#15171C;--border:#2E313A;--text:#E6E8EF;--muted:#A3A8B8;
+  --accent:#818CF8;--accent-soft:#2A2D4A;--accent-text:#C7D2FE;--grid:#343845;--card:#272A33;--danger:#F87171;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:14px/1.4 "Segoe UI",Tahoma,system-ui,sans-serif;color:var(--text);background:var(--bg);overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+select,input{font:inherit;color:var(--text)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- custom title bar / header ---------- */
+[hidden]{display:none!important}
+#top{height:48px;flex:none;display:flex;align-items:center;gap:12px;direction:ltr;padding:0 0 0 16px;
+  border-bottom:1px solid var(--border);background:var(--bg);user-select:none}
+#top .spacer{flex:1;align-self:stretch}
+#appName{font-size:15px}
+#tabs{display:flex;gap:4px;margin-inline-start:12px;overflow-x:auto;min-width:0}
+.tab{border:0;background:transparent;color:var(--muted);padding:8px 14px;border-radius:8px;white-space:nowrap;display:flex;gap:8px;align-items:center;transition:background .12s,color .12s}
+.tab:hover{background:var(--accent-soft)}
+.tab.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.tab input{width:120px;border:1px solid var(--accent);border-radius:4px;padding:0 4px;background:var(--bg)}
+.tab .x{opacity:.6;padding:0 2px}
+.ghost{border:0;background:transparent;font-size:18px;color:var(--muted);padding:4px 10px;border-radius:8px;display:grid;place-items:center;transition:background .12s}
+.ghost:hover{background:var(--accent-soft)}
+#winctl{display:flex;align-self:stretch;margin-left:4px}
+#winctl button{width:46px;border:0;border-radius:0;background:transparent;color:var(--text);display:grid;place-items:center;transition:background .12s}
+#winctl button:hover{background:var(--accent-soft)}
+#winctl .close:hover{background:#E81123;color:#fff}
+#winctl .restore{display:none}
+#winctl .maxed .restore{display:block}
+#winctl .maxed .square{display:none}
+
+/* ---------- layout ---------- */
+main{flex:1;display:flex;min-height:0}
+#tools{width:56px;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:12px}
+#tools button{width:40px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--muted);display:grid;place-items:center;transition:background .12s,transform .08s}
+#tools button:hover{background:var(--accent-soft);color:var(--accent-text)}
+#tools button:active{transform:scale(.94)}
+#tools button.on{background:var(--accent);color:#fff}
+#viewport{flex:1;position:relative;overflow:hidden;background-color:var(--canvas);cursor:grab;touch-action:none;direction:ltr;background-size:24px 24px}
+html[data-grid="dots"] #viewport{background-image:radial-gradient(var(--grid) 1.3px,transparent 1.3px)}
+html[data-grid="lines"] #viewport{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px)}
+html[data-grid="none"] #viewport{background-image:none}
+#viewport.panning{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#zoom{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:4px;box-shadow:0 4px 12px rgba(0,0,0,.14)}
+#zoom button{width:36px;height:32px;border:0;background:transparent;font-size:18px;color:var(--muted)}
+#zLabel{width:52px;text-align:center;font-weight:600;font-size:13px}
+
+/* ---------- side panel ---------- */
+#panel{width:272px;flex:none;border-left:1px solid var(--border);padding:20px 18px;display:flex;flex-direction:column;gap:16px;overflow-y:auto}
+#panel h2{margin:0;font-size:13px;color:var(--muted);font-weight:600}
+#panel p{margin:0;color:var(--muted);font-size:13px}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw button{width:26px;height:26px;border-radius:13px;border:1px solid rgba(0,0,0,.15);padding:0}
+.sw button.on{outline:2px solid var(--accent);outline-offset:2px}
+.btn{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:9px 12px;font-weight:600;transition:background .12s,transform .08s}
+.btn:hover{background:var(--accent-soft)}
+.btn:active{transform:scale(.98)}
+.btn.danger{color:var(--danger)}
+.muted{color:var(--muted)}
+
+/* ---------- items ---------- */
+.item{position:absolute;transition:box-shadow .15s,transform .15s}
+.note{border-radius:4px;box-shadow:0 8px 18px rgba(30,30,60,.18);display:flex;flex-direction:column}
+.item.selected{outline:2px solid var(--accent);outline-offset:3px}
+.item.src{outline:2px dashed #F43F5E;outline-offset:3px}
+.item.dragging{transform:scale(1.02) rotate(-.6deg);box-shadow:0 18px 32px rgba(30,30,60,.28);transition:none}
+.note .head{height:28px;flex:none;cursor:grab}
+.note.pinned .head{cursor:default}
+.pin{position:absolute;left:50%;top:-8px;margin-left:-8px;width:16px;height:16px;border-radius:8px;border:2px solid #F43F5E;background:#fff;padding:0;box-shadow:0 3px 5px rgba(0,0,0,.25)}
+.item.pinned .pin{background:#F43F5E}
+.note textarea{flex:1;min-height:0;border:0;background:transparent;resize:none;font:inherit;font-size:14px;padding:0 16px 16px;color:#1B1D22;cursor:text}
+.note textarea::placeholder{color:#1B1D22;opacity:.45}
+.note textarea:focus{outline:none}
+.image{border-radius:6px;background:#fff;padding:4px;box-shadow:0 8px 18px rgba(30,30,60,.18);cursor:grab}
+.image.pinned{cursor:default}
+.image img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;border-radius:3px}
+.grip{position:absolute;right:2px;bottom:2px;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 55%,rgba(0,0,0,.35) 55%,rgba(0,0,0,.35) 65%,transparent 65%,transparent 78%,rgba(0,0,0,.35) 78%,rgba(0,0,0,.35) 88%,transparent 88%)}
+.item.pinned .grip{display:none}
+#links{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#links .hit{pointer-events:stroke;cursor:pointer}
+body.linking #viewport,body.linking .item,body.linking .item *{cursor:crosshair}
+
+/* ---------- settings dialog ---------- */
+dialog{border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--text);padding:0;width:520px;max-width:92vw;max-height:90vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border)}
+.dlg-head h2{margin:0;font-size:16px}
+.dlg-body{padding:12px 20px 20px;display:flex;flex-direction:column;gap:12px}
+.dlg-body h3{margin:12px 0 0;font-size:13px;color:var(--muted)}
+.dlg-body .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dlg-body select{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 10px;min-width:150px}
+.dlg-body input[type="checkbox"]{width:18px;height:18px;accent-color:var(--accent)}
+.dlg-body .path{margin:0;font-size:12px;color:var(--muted);word-break:break-all}
+.dlg-body .btns{display:flex;flex-wrap:wrap;gap:8px}
+.dlg-body p{margin:0}
+
+/* ---------- animations ---------- */
+@keyframes pop{from{opacity:0;transform:scale(.88) translateY(8px)}to{opacity:1;transform:none}}
+@keyframes stamp{0%{transform:translateY(-16px) scale(1.6);opacity:.3}60%{transform:translateY(1px) scale(.9);opacity:1}100%{transform:none}}
+@keyframes out{to{opacity:0;transform:scale(.9)}}
+@keyframes slide{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes dlg{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.item.enter{animation:pop .22s cubic-bezier(.2,.9,.3,1.2) both}
+.pin.stamp{animation:stamp .3s ease-out}
+.item.leaving{animation:out .16s ease-in both;pointer-events:none}
+#panel>*{animation:slide .18s ease-out both}
+#world.board-enter{animation:fade .18s ease-out}
+dialog[open]{animation:dlg .18s ease-out}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+html[data-anim="off"] *,html[data-anim="off"] *::before,html[data-anim="off"] *::after{animation:none!important;transition:none!important}
