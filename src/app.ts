@@ -1,7 +1,9 @@
 import './platform';
 import { app, hooks, mergeSettings, migrate, newBoard, uid, COLORS } from './store';
 import { setLang, t } from './i18n';
-import { addImageFile, addNote, loadBoard, mode, removeItem, resetView, sel, deleteLink, setLinkMode, zoomCenter } from './canvas';
+import { addImageFile, addNote, addTextBox, loadBoard, mode, removeItem, resetView, sel, deleteLink, setLinkMode, zoomCenter } from './canvas';
+import { editingId, stopEdit } from './editor';
+import { detectFonts } from './fonts';
 import { renderPanel } from './panel';
 import { addBoard, renderTabs } from './boards';
 import { applySettings, initSettingsUI } from './settings';
@@ -25,6 +27,7 @@ async function main(): Promise<void> {
   setLang(app.settings.lang);
   app.data = migrate(await window.pinvas.load('boards')) ?? firstRun();
 
+  await detectFonts();
   hooks.renderPanel = renderPanel;
   hooks.renderTabs = renderTabs;
   initTitlebar();
@@ -33,6 +36,7 @@ async function main(): Promise<void> {
   loadBoard();
 
   $('addNote').onclick = () => addNote();
+  $('addText').onclick = () => addTextBox();
   $('addImage').onclick = () => $('imgInput').click();
   ($('imgInput') as HTMLInputElement).onchange = async (e) => {
     const input = e.target as HTMLInputElement;
@@ -46,17 +50,22 @@ async function main(): Promise<void> {
   $('addBoard').onclick = () => addBoard();
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && mode.linking) {
-      setLinkMode(false);
+    if (e.key === 'Escape') {
+      if (editingId()) stopEdit();
+      else if (mode.linking) setLinkMode(false);
       return;
     }
-    const tag = document.activeElement?.tagName ?? '';
-    if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+    const active = document.activeElement as HTMLElement | null;
+    const tag = active?.tagName ?? '';
+    if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || active?.isContentEditable) return;
     if (($('settings') as HTMLDialogElement).open) return;
     const k = e.key.toLowerCase();
     if (k === 'n') {
       e.preventDefault();
       addNote();
+    } else if (k === 't') {
+      e.preventDefault();
+      addTextBox();
     } else if (k === 'i') {
       e.preventDefault();
       $('imgInput').click();

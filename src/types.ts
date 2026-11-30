@@ -7,17 +7,39 @@ export interface BaseItem {
   pinned: boolean;
   zi: number;
 }
-export interface NoteItem extends BaseItem {
+export type Shape = 'rect' | 'rounded' | 'circle' | 'cloud' | 'bubble' | 'diamond' | 'hexagon' | 'fold';
+export type HAlign = 'start' | 'center' | 'end';
+export type VAlign = 'top' | 'middle' | 'bottom';
+
+/** Rich text shared by sticky notes and free text boxes. */
+export interface TextFields {
+  html: string; // sanitized rich text
+  text: string; // plain text (labels, search)
+  fs: number; // base font size in px
+  ff: string; // base font family ('' = default)
+  tc: string; // base text colour ('' = automatic)
+  ta: HAlign;
+  va: VAlign;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+}
+export interface NoteItem extends BaseItem, TextFields {
   kind: 'note';
-  text: string;
   color: string;
+  shape: Shape;
+}
+export interface TextItem extends BaseItem, TextFields {
+  kind: 'text';
 }
 export interface ImageItem extends BaseItem {
   kind: 'image';
   ar: number; // height / width
   src: string; // data: URL
 }
-export type Item = NoteItem | ImageItem;
+export type Item = NoteItem | TextItem | ImageItem;
+export type TextLike = NoteItem | TextItem;
 
 export interface Link {
   id: string;
@@ -50,6 +72,9 @@ export interface Settings {
   snap: boolean;
   animations: boolean;
   noteColor: string;
+  fontFamily: string;
+  fontSize: number;
+  recent: string[];
 }
 
 export interface PinvasApi {

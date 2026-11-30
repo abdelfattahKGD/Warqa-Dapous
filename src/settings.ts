@@ -1,6 +1,8 @@
 import { app, COLORS, hooks, saveSettings } from './store';
 import { setLang, t, translateStatic } from './i18n';
 import { relabel } from './canvas';
+import { fontList } from './fonts';
+import { openColorPicker } from './colorpicker';
 import { exportBoards, importBoards } from './boards';
 import type { Settings } from './types';
 
@@ -49,13 +51,44 @@ function fillForm(): void {
     b.type = 'button';
     b.style.background = c;
     b.setAttribute('aria-label', t('colour', { c }));
-    if (c === s.noteColor) b.className = 'on';
+    if (c.toLowerCase() === s.noteColor.toLowerCase()) b.className = 'on';
     b.onclick = () => {
       app.settings.noteColor = c;
       commit();
     };
     box.appendChild(b);
   }
+  const custom = document.createElement('button');
+  custom.type = 'button';
+  custom.className = 'sw-custom';
+  custom.textContent = '+';
+  custom.title = t('customColor');
+  custom.setAttribute('aria-label', t('customColor'));
+  custom.onclick = () =>
+    openColorPicker(custom, app.settings.noteColor, (hex) => {
+      app.settings.noteColor = hex;
+      saveSettings();
+    }, () => fillForm());
+  box.appendChild(custom);
+
+  const font = $<HTMLSelectElement>('sFont');
+  font.innerHTML = '';
+  for (const [v, label] of [['', t('defaultFont')], ...fontList.map((f) => [f, f])]) {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = label;
+    font.appendChild(o);
+  }
+  font.value = s.fontFamily;
+  const size = $<HTMLSelectElement>('sFontSize');
+  size.innerHTML = '';
+  for (const n of [10, 12, 14, 16, 18, 20, 24, 28, 32]) {
+    const o = document.createElement('option');
+    o.value = String(n);
+    o.textContent = String(n);
+    size.appendChild(o);
+  }
+  size.value = String(s.fontSize);
 }
 
 export function initSettingsUI(): void {
@@ -91,6 +124,15 @@ export function initSettingsUI(): void {
   };
   $<HTMLInputElement>('sAnim').onchange = (e) => {
     app.settings.animations = (e.target as HTMLInputElement).checked;
+    commit();
+  };
+
+  $<HTMLSelectElement>('sFont').onchange = (e) => {
+    app.settings.fontFamily = (e.target as HTMLSelectElement).value;
+    commit();
+  };
+  $<HTMLSelectElement>('sFontSize').onchange = (e) => {
+    app.settings.fontSize = Number((e.target as HTMLSelectElement).value);
     commit();
   };
 
