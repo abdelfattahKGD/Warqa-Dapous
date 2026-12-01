@@ -1,6 +1,6 @@
 [package]
 name = "waraqa-dabbous"
-version = "0.5.0"
+version = "0.6.0"
 description = "ورقة ودبوس"
 edition = "2021"
 

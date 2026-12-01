@@ -1,12 +1,13 @@
 import { board, COLORS, hooks, saveBoards } from './store';
 import { t } from './i18n';
-import { deleteLink, isTextLike, itemById, label, mode, removeItem, repaintItem, reverseLink, sel, setLinkMode, togglePin } from './canvas';
+import { addBranch, deleteLink, isTextLike, itemById, label, mode, removeItem, repaintItem, reverseLink, sel, setLinkMode, tidySelected, togglePin } from './canvas';
+import { fitFrame, layoutFrame, layoutTable, resizeTable, toggleDrawer } from './layout';
 import { editingId, formatState, setAlign, setColor, setFont, setSize, setVAlign, toggleFormat } from './editor';
 import { SHAPES, shapeIcon } from './shapes';
 import { openColorPicker } from './colorpicker';
 import { fontList } from './fonts';
 import type { Key } from './i18n';
-import type { HAlign, NoteItem, TextLike, VAlign } from './types';
+import type { FrameItem, HAlign, Layout, NoteItem, TableItem, TextLike, VAlign } from './types';
 
 const panel = document.getElementById('panel') as HTMLElement;
 const isolate = (s: string): string => '\u2068' + s + '\u2069'; // keep mixed-direction names from scrambling a sentence
@@ -209,6 +210,123 @@ function noteControls(note: NoteItem): HTMLElement[] {
   return [field(t('fill'), sw), field(t('shape'), shapes)];
 }
 
+const PALETTE = ['#4F46E5', '#F43F5E', '#16A34A', '#F59E0B', '#0EA5E9', '#64748B'];
+
+function swatchRow(palette: string[], current: string, set: (hex: string) => void): HTMLElement {
+  const sw = mk('div', 'sw');
+  for (const c of palette) {
+    const b = mk('button', c.toLowerCase() === current.toLowerCase() ? 'on' : '', '', () => {
+      set(c);
+      renderPanel();
+    });
+    b.style.background = c;
+    b.setAttribute('aria-label', t('colour', { c }));
+    sw.appendChild(b);
+  }
+  const custom = mk('button', 'sw-custom', '+', () => openColorPicker(custom, current, set, () => renderPanel()));
+  custom.title = t('customColor');
+  custom.setAttribute('aria-label', t('customColor'));
+  sw.appendChild(custom);
+  return sw;
+}
+const chip = (text: string, on: boolean, onclick: () => void): HTMLButtonElement => tool(text, text, onclick, 'wide' + (on ? ' on' : ''));
+function stepper(value: number, min: number, max: number, onChange: (n: number) => void): HTMLElement {
+  const row = mk('div', 'btnrow');
+  row.append(
+    tool('−', t('dec'), () => value > min && onChange(value - 1)),
+    mk('span', 'stepval', String(value)),
+    tool('+', t('inc'), () => value < max && onChange(value + 1))
+  );
+  return row;
+}
+function numberSelect(values: number[], current: number, onChange: (n: number) => void): HTMLSelectElement {
+  const sel = mk('select', 'sel');
+  for (const v of [...new Set([...values, current])].sort((a, b) => a - b)) {
+    const o = document.createElement('option');
+    o.value = String(v);
+    o.textContent = String(v);
+    sel.appendChild(o);
+  }
+  sel.value = String(current);
+  sel.onchange = () => onChange(Number(sel.value));
+  return sel;
+}
+
+function frameControls(f: FrameItem): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const touch = (): void => {
+    repaintItem(f.id);
+    saveBoards();
+    renderPanel();
+  };
+  out.push(field(t('fill'), swatchRow(PALETTE, f.color, (hex) => {
+    f.color = hex;
+    repaintItem(f.id);
+    saveBoards();
+  })));
+  const border = mk('div', 'btnrow');
+  border.append(chip(t('borderSolid'), !f.dashed, () => { f.dashed = false; touch(); }), chip(t('borderDashed'), f.dashed, () => { f.dashed = true; touch(); }));
+  out.push(field(t('border'), border));
+  const layout = mk('div', 'btnrow');
+  const modes: [Layout, Key][] = [['none', 'layoutNone'], ['row', 'layoutRow'], ['column', 'layoutColumn'], ['grid', 'layoutGrid']];
+  for (const [l, k] of modes) {
+    layout.appendChild(chip(t(k), f.layout === l, () => {
+      f.layout = l;
+      layoutFrame(f);
+      touch();
+    }));
+  }
+  out.push(field(t('layoutLabel'), layout));
+  if (f.layout !== 'none') {
+    out.push(field(t('gapLabel'), numberSelect([0, 8, 12, 16, 24, 32, 48], f.gap, (n) => {
+      f.gap = n;
+      layoutFrame(f);
+      saveBoards();
+    })));
+  } else {
+    out.push(mk('button', 'btn', t('fitContent'), () => fitFrame(f)));
+  }
+  if (f.collapsible) out.push(mk('button', 'btn', t(f.open ? 'closeDrawer' : 'openDrawer'), () => {
+    toggleDrawer(f);
+    renderPanel();
+  }));
+  return out;
+}
+
+function tableControls(tb: TableItem): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  out.push(field(t('rowsLabel'), stepper(tb.rows, 1, 20, (n) => { resizeTable(tb, n, tb.cols); renderPanel(); })));
+  out.push(field(t('colsLabel'), stepper(tb.cols, 1, 12, (n) => { resizeTable(tb, tb.rows, n); renderPanel(); })));
+  out.push(field(t('cellWidth'), numberSelect([160, 200, 230, 260, 300, 360], tb.cw, (n) => {
+    tb.cw = n;
+    layoutTable(tb);
+    saveBoards();
+  })));
+  out.push(chip(t('rowLabelsOn'), tb.showRowLabels, () => {
+    tb.showRowLabels = !tb.showRowLabels;
+    layoutTable(tb);
+    saveBoards();
+    renderPanel();
+  }));
+  out.push(field(t('fill'), swatchRow(PALETTE, tb.color, (hex) => {
+    tb.color = hex;
+    repaintItem(tb.id);
+    saveBoards();
+  })));
+  return out;
+}
+
+function treeControls(id: string): HTMLElement {
+  const row = mk('div', 'field');
+  row.append(
+    mk('h2', '', t('treeLabel')),
+    mk('button', 'btn', t('addBranch'), () => addBranch(id)),
+    mk('button', 'btn', t('tidyRight'), () => tidySelected('right')),
+    mk('button', 'btn', t('tidyDown'), () => tidySelected('down'))
+  );
+  return row;
+}
+
 export function renderPanel(): void {
   panel.innerHTML = '';
   ui = null;
@@ -242,14 +360,21 @@ export function renderPanel(): void {
     return;
   }
 
-  h.textContent = it.kind === 'image' ? t('image') : it.kind === 'text' ? t('freeText') : t('stickyNote');
+  h.textContent =
+    it.kind === 'image' ? t('image')
+    : it.kind === 'text' ? t('freeText')
+    : it.kind === 'frame' ? t(it.collapsible ? 'drawerDefault' : 'frameDefault')
+    : it.kind === 'table' ? t('tableDefault')
+    : t('stickyNote');
   panel.append(h);
   if (it.kind === 'note') panel.append(...noteControls(it));
-  if (isTextLike(it)) panel.append(...textControls(it));
+  if (isTextLike(it)) panel.append(...textControls(it), treeControls(it.id));
+  if (it.kind === 'frame') panel.append(...frameControls(it));
+  if (it.kind === 'table') panel.append(...tableControls(it));
   panel.append(
     mk('button', 'btn', it.pinned ? t('unpin') : t('pin'), () => togglePin(it.id)),
     mk('button', 'btn', t('connectTo'), () => setLinkMode(true, it.id)),
-    mk('button', 'btn danger', it.kind === 'image' ? t('deleteImage') : it.kind === 'text' ? t('deleteText') : t('deleteNote'), () => removeItem(it.id))
+    mk('button', 'btn danger', it.kind === 'image' ? t('deleteImage') : it.kind === 'text' ? t('deleteText') : it.kind === 'frame' ? t('deleteFrame') : it.kind === 'table' ? t('deleteTable') : t('deleteNote'), () => removeItem(it.id))
   );
 }
 hooks.renderPanel = renderPanel;

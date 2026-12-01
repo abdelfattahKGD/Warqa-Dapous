@@ -7,7 +7,7 @@ let pendingPx: number | null = null;
 
 export const editingId = (): string | null => editing;
 const rtOf = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`.item[data-id="${id}"] .rt`);
-const itemOf = (id: string): TextLike | undefined => board().items.find((i): i is TextLike => i.id === id && i.kind !== 'image');
+const itemOf = (id: string): TextLike | undefined => board().items.find((i): i is TextLike => i.id === id && (i.kind === 'note' || i.kind === 'text'));
 
 export function commitText(it: TextLike, rt: HTMLElement): void {
   it.html = rt.innerHTML;

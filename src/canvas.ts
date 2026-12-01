@@ -1,9 +1,10 @@
 import { app, board, hooks, newTextFields, saveBoards, uid } from './store';
+import { COL_HEAD_H, LABEL_COL_W, adoptItems, animateTo, childIds, childrenOf, isContainer, isHidden, layoutFrame, layoutTable, normalizeTable, relayout, releaseChildren, reparent, rootOf, tableGeom, tidyTree, toggleDrawer, HEAD } from './layout';
 import { t } from './i18n';
 import { edgePoint } from './shapes';
 import { fontCss } from './fonts';
 import { commitText, editingId, fixPendingSize, startEdit, stopEdit } from './editor';
-import type { ImageItem, Item, NoteItem, TextItem, TextLike } from './types';
+import type { Container, FrameItem, ImageItem, Item, NoteItem, TableItem, TextItem, TextLike } from './types';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRID = 24;
@@ -21,10 +22,12 @@ const motionOK = (): boolean => app.settings.animations && !matchMedia('(prefers
 const snap = (v: number): number => (app.settings.snap ? Math.round(v / GRID) * GRID : v);
 export const itemById = (id: string): Item | undefined => board().items.find((i) => i.id === id);
 const elOf = (id: string): HTMLElement | null => world.querySelector<HTMLElement>(`.item[data-id="${id}"]:not(.leaving)`);
-export const isTextLike = (it: Item): it is TextLike => it.kind !== 'image';
+export const isTextLike = (it: Item): it is TextLike => it.kind === 'note' || it.kind === 'text';
 
 export function label(it: Item): string {
   if (it.kind === 'image') return t('image');
+  if (it.kind === 'frame') return it.title || t(it.collapsible ? 'drawerDefault' : 'frameDefault');
+  if (it.kind === 'table') return it.title || t('tableDefault');
   return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 24) || t('emptyNote');
 }
 
@@ -104,7 +107,26 @@ vp.addEventListener('dblclick', (e) => {
 
 /* ---------- painting ---------- */
 function paintGeometry(it: Item, el: HTMLElement): void {
-  Object.assign(el.style, { left: it.x + 'px', top: it.y + 'px', width: it.w + 'px', height: it.h + 'px', zIndex: String(it.zi || 1) });
+  Object.assign(el.style, { left: it.x + 'px', top: it.y + 'px', width: it.w + 'px', height: it.h + 'px', zIndex: isContainer(it) ? '-1' : String(it.zi || 1) });
+}
+const contrast = (hex: string): string => {
+  const n = parseInt(hex.slice(1), 16);
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? '#1B1D22' : '#FFFFFF';
+};
+function paintContainer(it: Container, el: HTMLElement): void {
+  el.style.setProperty('--c', it.color);
+  el.style.setProperty('--fg', contrast(it.color));
+  const title = el.querySelector('.ftitle') as HTMLInputElement;
+  if (document.activeElement !== title) title.value = it.title;
+  title.placeholder = t(it.kind === 'table' ? 'tableDefault' : it.collapsible ? 'drawerDefault' : 'frameDefault');
+  if (it.kind !== 'frame') return;
+  el.classList.toggle('dashed', it.dashed);
+  el.classList.toggle('drawer', it.collapsible);
+  el.classList.toggle('closed', it.collapsible && !it.open);
+  el.classList.toggle('no-grip', it.layout === 'row' || it.layout === 'column' || (it.collapsible && !it.open));
+  (el.querySelector('.badge') as HTMLElement).textContent = it.collapsible ? String(childrenOf(it.id).length) : '';
+  (el.querySelector('.chev') as HTMLElement).setAttribute('aria-expanded', String(it.open));
 }
 function paint(it: Item, el: HTMLElement): void {
   paintGeometry(it, el);
@@ -114,7 +136,12 @@ function paint(it: Item, el: HTMLElement): void {
   const pin = el.querySelector('.pin') as HTMLElement;
   pin.setAttribute('aria-pressed', String(it.pinned));
   pin.title = it.pinned ? t('unpin') : t('pin');
+  el.classList.toggle('hidden', isHidden(it));
   if (it.kind === 'image') return;
+  if (it.kind === 'frame' || it.kind === 'table') {
+    paintContainer(it, el);
+    return;
+  }
 
   const rt = el.querySelector('.rt') as HTMLElement;
   const body = el.querySelector('.body') as HTMLElement;
@@ -143,6 +170,20 @@ export function repaintItem(id: string): void {
   if (it && el) paint(it, el);
 }
 hooks.repaintItem = repaintItem;
+hooks.moveItem = (id) => {
+  const it = itemById(id);
+  const el = elOf(id);
+  if (it && el) paintGeometry(it, el);
+};
+hooks.renderLinks = () => renderLinks();
+hooks.rebuild = (id) => {
+  const it = itemById(id);
+  const el = elOf(id);
+  if (it && el && it.kind === 'table') {
+    buildTable(it, el);
+    paint(it, el);
+  }
+};
 
 export function relabel(): void {
   repaintAll();
@@ -152,21 +193,73 @@ export function relabel(): void {
 }
 
 /* ---------- items ---------- */
-function drag(e: PointerEvent, el: HTMLElement, onMove: (dx: number, dy: number) => void): void {
+function drag(e: PointerEvent, el: HTMLElement, onMove: (dx: number, dy: number) => void, onEnd?: () => void, lift = true): void {
   const sx = e.clientX;
   const sy = e.clientY;
   const z = board().view.z;
   el.setPointerCapture(e.pointerId);
-  el.classList.add('dragging');
+  if (lift) el.classList.add('dragging');
   const mv = (ev: PointerEvent): void => onMove((ev.clientX - sx) / z, (ev.clientY - sy) / z);
   const up = (): void => {
     el.removeEventListener('pointermove', mv);
     el.removeEventListener('pointerup', up);
     el.classList.remove('dragging');
+    onEnd?.();
     saveBoards();
   };
   el.addEventListener('pointermove', mv);
   el.addEventListener('pointerup', up);
+}
+
+function wireTitle(it: FrameItem | TableItem, el: HTMLElement): void {
+  const head = el.querySelector('.fhead') as HTMLElement;
+  const input = el.querySelector('.ftitle') as HTMLInputElement;
+  head.addEventListener('dblclick', (e) => {
+    if ((e.target as HTMLElement).closest('.pin,.chev')) return;
+    head.classList.add('editing');
+    input.readOnly = false;
+    input.focus();
+    input.select();
+  });
+  input.addEventListener('blur', () => {
+    head.classList.remove('editing');
+    input.readOnly = true;
+    it.title = input.value.trim();
+    input.value = it.title;
+    saveBoards();
+    hooks.renderPanel();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === 'Escape') input.blur();
+  });
+}
+
+function buildTable(t: TableItem, el: HTMLElement): void {
+  normalizeTable(t);
+  const grid = el.querySelector('.tgrid') as HTMLElement;
+  grid.innerHTML = '';
+  const g = tableGeom(t);
+  grid.style.gridTemplateColumns = `${g.left ? LABEL_COL_W + 'px ' : ''}repeat(${t.cols}, ${t.cw}px)`;
+  grid.style.gridTemplateRows = `${COL_HEAD_H}px ${t.rowH.map((h) => h + 'px').join(' ')}`;
+  const box = (cls: string): HTMLDivElement => Object.assign(document.createElement('div'), { className: cls });
+  const label = (labels: string[], i: number, cls: string): HTMLInputElement => {
+    const input = Object.assign(document.createElement('input'), { className: 'tlabel ' + cls, value: labels[i], spellcheck: false });
+    input.dir = 'auto';
+    input.addEventListener('input', () => {
+      labels[i] = input.value;
+      saveBoards();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === 'Escape') input.blur();
+    });
+    return input;
+  };
+  if (g.left) grid.appendChild(box('tcorner'));
+  for (let c = 0; c < t.cols; c++) grid.appendChild(label(t.colLabels, c, 'tcol'));
+  for (let r = 0; r < t.rows; r++) {
+    if (g.left) grid.appendChild(label(t.rowLabels, r, 'trow'));
+    for (let c = 0; c < t.cols; c++) grid.appendChild(box('tcell'));
+  }
 }
 
 function createItemEl(it: Item, animate = false): HTMLElement {
@@ -176,6 +269,20 @@ function createItemEl(it: Item, animate = false): HTMLElement {
   if (it.kind === 'image') {
     el.innerHTML = '<button class="pin" type="button"></button><img draggable="false" alt=""><div class="grip"></div>';
     (el.querySelector('img') as HTMLImageElement).src = it.src;
+  } else if (it.kind === 'frame') {
+    el.innerHTML =
+      '<div class="fhead"><button class="chev" type="button"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button><input class="ftitle" readonly spellcheck="false" dir="auto"><span class="badge"></span><button class="pin" type="button"></button></div><div class="grip"></div>';
+    wireTitle(it, el);
+    (el.querySelector('.chev') as HTMLElement).addEventListener('click', () => {
+      toggleDrawer(it);
+      const picked = sel.id ? itemById(sel.id) : undefined;
+      if (picked && isHidden(picked)) select(null);
+      hooks.renderPanel();
+    });
+  } else if (it.kind === 'table') {
+    el.innerHTML = '<div class="fhead"><input class="ftitle" readonly spellcheck="false" dir="auto"><button class="pin" type="button"></button></div><div class="tgrid"></div>';
+    wireTitle(it, el);
+    buildTable(it, el);
   } else {
     el.innerHTML =
       (it.kind === 'note' ? '<div class="shape"></div>' : '') +
@@ -210,30 +317,56 @@ function createItemEl(it: Item, animate = false): HTMLElement {
     select(it.id);
     const target = e.target as HTMLElement;
     if (it.pinned || target.closest('.pin') || target.closest('.grip') || editingId() === it.id) return;
+    if (isContainer(it) && (!target.closest('.fhead') || target.closest('.chev') || target.closest('.fhead.editing'))) return;
     const o = { x: it.x, y: it.y };
-    drag(e, el, (dx, dy) => {
-      it.x = snap(o.x + dx);
-      it.y = snap(o.y + dy);
-      paintGeometry(it, el);
-      renderLinks();
-    });
+    const kids = isContainer(it) ? childrenOf(it.id).map((k) => ({ k, x: k.x, y: k.y })) : [];
+    drag(
+      e,
+      el,
+      (dx, dy) => {
+        it.x = snap(o.x + dx);
+        it.y = snap(o.y + dy);
+        for (const c of kids) {
+          c.k.x = c.x + (it.x - o.x);
+          c.k.y = c.y + (it.y - o.y);
+          hooks.moveItem(c.k.id);
+        }
+        paintGeometry(it, el);
+        renderLinks();
+      },
+      () => {
+        if (!isContainer(it)) reparent(it);
+      },
+      !isContainer(it)
+    );
   });
-  (el.querySelector('.grip') as HTMLElement).addEventListener('pointerdown', (e) => {
+  (el.querySelector('.grip') as HTMLElement | null)?.addEventListener('pointerdown', (e) => {
     if (it.pinned) return;
     e.stopPropagation();
     select(it.id);
     const o = { w: it.w, h: it.h };
-    drag(e, el, (dx, dy) => {
-      if (it.kind === 'image') {
-        it.w = Math.max(80, snap(o.w + dx));
-        it.h = it.w * it.ar;
-      } else {
-        it.w = Math.max(it.kind === 'text' ? 60 : 120, snap(o.w + dx));
-        it.h = Math.max(it.kind === 'text' ? 32 : 90, snap(o.h + dy));
+    drag(
+      e,
+      el,
+      (dx, dy) => {
+        if (it.kind === 'image') {
+          it.w = Math.max(80, snap(o.w + dx));
+          it.h = it.w * it.ar;
+        } else if (it.kind === 'frame') {
+          it.w = Math.max(160, snap(o.w + dx));
+          if (it.layout === 'none') it.h = Math.max(80, snap(o.h + dy));
+        } else {
+          it.w = Math.max(it.kind === 'text' ? 60 : 120, snap(o.w + dx));
+          it.h = Math.max(it.kind === 'text' ? 32 : 90, snap(o.h + dy));
+        }
+        paintGeometry(it, el);
+        renderLinks();
+      },
+      () => {
+        if (it.kind === 'frame' && it.layout === 'grid') layoutFrame(it);
+        if (it.kind === 'frame' && it.collapsible) it.openH = it.h;
       }
-      paintGeometry(it, el);
-      renderLinks();
-    });
+    );
   });
 
   paint(it, el);
@@ -251,15 +384,21 @@ function place(x: number | undefined, y: number | undefined, w: number, h: numbe
   return { x: snap(c.x - w / 2), y: snap(c.y - h / 2) };
 }
 
-export function addNote(x?: number, y?: number): void {
-  const p = place(x, y, 200, 170);
+function newNoteItem(x: number, y: number, text = '', w = 200, h = 170): NoteItem {
   const it: NoteItem = {
-    id: uid(), kind: 'note', ...p, w: 200, h: 170, pinned: false, zi: ++zTop,
+    id: uid(), kind: 'note', x, y, w, h, pinned: false, zi: ++zTop, parent: null, cell: null,
     color: app.settings.noteColor, shape: 'rect',
-    ...newTextFields(app.settings.fontSize)
+    ...newTextFields(app.settings.fontSize, text)
   };
   board().items.push(it);
+  return it;
+}
+
+export function addNote(x?: number, y?: number): void {
+  const p = place(x, y, 200, 170);
+  const it = newNoteItem(p.x, p.y);
   createItemEl(it, true);
+  reparent(it);
   select(it.id);
   startEdit(it.id);
   saveBoards();
@@ -267,14 +406,94 @@ export function addNote(x?: number, y?: number): void {
 export function addTextBox(x?: number, y?: number): void {
   const p = place(x, y, 240, 56);
   const it: TextItem = {
-    id: uid(), kind: 'text', ...p, w: 240, h: 56, pinned: false, zi: ++zTop,
+    id: uid(), kind: 'text', ...p, w: 240, h: 56, pinned: false, zi: ++zTop, parent: null, cell: null,
     ...newTextFields(Math.max(app.settings.fontSize + 6, 20))
   };
   board().items.push(it);
   createItemEl(it, true);
+  reparent(it);
   select(it.id);
   startEdit(it.id);
   saveBoards();
+}
+
+/* ---------- containers: frame, drawer, table ---------- */
+export function addFrame(drawer = false): void {
+  const w = drawer ? 320 : 420;
+  const h = drawer ? 240 : 300;
+  const p = place(undefined, undefined, w, h);
+  const it: FrameItem = {
+    id: uid(), kind: 'frame', ...p, w, h, pinned: false, zi: ++zTop, parent: null, cell: null,
+    title: '', color: drawer ? '#F59E0B' : '#4F46E5', dashed: false, layout: 'none', gap: 16, collapsible: drawer, open: true, openH: h
+  };
+  board().items.push(it);
+  createItemEl(it, true);
+  adoptItems(it);
+  select(it.id);
+  saveBoards();
+}
+export function addTable(): void {
+  const it: TableItem = {
+    id: uid(), kind: 'table', x: 0, y: 0, w: 0, h: 0, pinned: false, zi: ++zTop, parent: null, cell: null,
+    title: '', color: '#64748B', rows: 1, cols: 3, cw: 230, rh: 140,
+    colLabels: [], rowLabels: [], showRowLabels: false, rowH: []
+  };
+  normalizeTable(it);
+  const g = tableGeom(it);
+  const p = place(undefined, undefined, g.w, g.h);
+  it.x = p.x;
+  it.y = p.y;
+  it.w = g.w;
+  it.h = g.h;
+  board().items.push(it);
+  createItemEl(it, true);
+  adoptItems(it);
+  select(it.id);
+  saveBoards();
+}
+
+/* ---------- trees ---------- */
+function addLink(from: string, to: string): void {
+  const b = board();
+  if (b.links.some((l) => l.from === from && l.to === to)) return;
+  const l = { id: uid(), from, to };
+  b.links.push(l);
+  justLinked = l.id;
+}
+export function addTree(): void {
+  const c = viewCenter();
+  const root = newNoteItem(snap(c.x - 300), snap(c.y - 85), t('treeRoot'));
+  const kids = [1, 2].map((n) => newNoteItem(root.x + 300, root.y, t('treeBranch', { n })));
+  [root, ...kids].forEach((it) => createItemEl(it, true));
+  kids.forEach((k) => addLink(root.id, k.id));
+  select(root.id);
+  tidyTree(root.id, 'right');
+  saveBoards();
+}
+export function addBranch(parentId: string): void {
+  const p = itemById(parentId);
+  if (!p || !isTextLike(p)) return;
+  const existing = childIds(parentId).map(itemById).filter((i): i is Item => !!i);
+  const dir: 'right' | 'down' = existing.length && Math.abs(existing[0].y - p.y) > Math.abs(existing[0].x - p.x) ? 'down' : 'right';
+  const w = p.kind === 'note' ? p.w : 200;
+  const h = p.kind === 'note' ? p.h : 100;
+  const it = newNoteItem(dir === 'right' ? p.x + p.w + 80 : p.x + existing.length * (w + 28), dir === 'right' ? p.y + existing.length * (h + 28) : p.y + p.h + 80, '', w, h);
+  if (p.kind === 'note') {
+    it.color = p.color;
+    it.shape = p.shape;
+  }
+  it.fs = p.fs;
+  it.ff = p.ff;
+  it.tc = p.tc;
+  createItemEl(it, true);
+  addLink(p.id, it.id);
+  select(it.id);
+  startEdit(it.id);
+  tidyTree(rootOf(parentId), dir);
+  saveBoards();
+}
+export function tidySelected(dir: 'right' | 'down'): void {
+  if (sel.id) tidyTree(rootOf(sel.id), dir);
 }
 
 const readDataUrl = (f: File): Promise<string> =>
@@ -305,9 +524,10 @@ export async function addImageFile(file: File, at?: { x: number; y: number }): P
     const w = Math.min(320, c.width);
     const ar = c.height / c.width;
     const p = at ?? viewCenter();
-    const it: ImageItem = { id: uid(), kind: 'image', x: snap(p.x - w / 2), y: snap(p.y - (w * ar) / 2), w, h: w * ar, ar, src: c.toDataURL('image/webp', 0.88), pinned: false, zi: ++zTop };
+    const it: ImageItem = { id: uid(), kind: 'image', x: snap(p.x - w / 2), y: snap(p.y - (w * ar) / 2), w, h: w * ar, ar, src: c.toDataURL('image/webp', 0.88), pinned: false, zi: ++zTop, parent: null, cell: null };
     board().items.push(it);
     createItemEl(it, true);
+    reparent(it);
     select(it.id);
     saveBoards();
   } catch {
@@ -348,6 +568,8 @@ export function togglePin(id: string): void {
 export function removeItem(id: string): void {
   if (editingId() === id) stopEdit();
   const b = board();
+  const gone = itemById(id);
+  if (gone && isContainer(gone)) releaseChildren(id);
   b.items = b.items.filter((i) => i.id !== id);
   b.links = b.links.filter((l) => l.from !== id && l.to !== id);
   const el = elOf(id);
@@ -358,6 +580,7 @@ export function removeItem(id: string): void {
     } else el.remove();
   }
   select(null);
+  if (gone?.parent) relayout(gone.parent);
   saveBoards();
 }
 
@@ -389,7 +612,7 @@ export function renderLinks(): void {
   for (const l of board().links) {
     const a = itemById(l.from);
     const b = itemById(l.to);
-    if (!a || !b) continue;
+    if (!a || !b || isHidden(a) || isHidden(b)) continue;
     const p1 = edgePoint(a, b.x + b.w / 2, b.y + b.h / 2);
     const p2 = edgePoint(b, a.x + a.w / 2, a.y + a.h / 2);
     const d = `M${p1.x} ${p1.y}L${p2.x} ${p2.y}`;
@@ -506,6 +729,9 @@ export function loadBoard(): void {
   document.body.classList.remove('linking');
   $('#linkTool').classList.remove('on');
   zTop = Math.max(1, ...board().items.map((i) => i.zi || 1));
+  board().items.forEach((it) => {
+    if (it.kind === 'table') layoutTable(it, false);
+  });
   board().items.forEach((it) => createItemEl(it));
   applyView();
   renderLinks();

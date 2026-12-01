@@ -15,7 +15,10 @@ export const app: { data: BoardsData; settings: Settings } = {
 export const hooks = {
   renderPanel: (): void => {},
   renderTabs: (): void => {},
-  repaintItem: (_id: string): void => {}
+  repaintItem: (_id: string): void => {},
+  moveItem: (_id: string): void => {},
+  renderLinks: (): void => {},
+  rebuild: (_id: string): void => {}
 };
 
 export const board = (): Board => app.data.boards.find((b) => b.id === app.data.active) as Board;
@@ -110,11 +113,35 @@ function cleanItem(raw: unknown): Item | null {
     w: Math.max(40, num(r.w, 200)),
     h: Math.max(40, num(r.h, 150)),
     pinned: !!r.pinned,
-    zi: num(r.zi, 1)
+    zi: num(r.zi, 1),
+    parent: typeof r.parent === 'string' ? r.parent : null,
+    cell: Array.isArray(r.cell) && r.cell.length === 2 && r.cell.every((n) => Number.isInteger(n) && n >= 0) ? ([r.cell[0], r.cell[1]] as [number, number]) : null
   };
   if (r.kind === 'image') {
     if (typeof r.src !== 'string' || !r.src.startsWith('data:image/')) return null;
     return { ...base, kind: 'image', src: r.src, ar: num(r.ar, base.h / base.w) };
+  }
+  if (r.kind === 'frame') {
+    const open = r.open !== false;
+    return {
+      ...base, kind: 'frame', title: String(r.title ?? '').slice(0, 80), color: hex6(r.color) || '#4F46E5', dashed: !!r.dashed,
+      layout: (['none', 'row', 'column', 'grid'] as const).includes(r.layout as never) ? (r.layout as 'none') : 'none',
+      gap: Math.min(80, Math.max(0, num(r.gap, 16))), collapsible: !!r.collapsible, open, openH: Math.max(80, num(r.openH, base.h))
+    };
+  }
+  if (r.kind === 'table') {
+    const rows = Math.min(20, Math.max(1, Math.round(num(r.rows, 1))));
+    const cols = Math.min(12, Math.max(1, Math.round(num(r.cols, 3))));
+    const labels = (v: unknown, n: number, prefix: string): string[] =>
+      Array.from({ length: n }, (_, i) => (Array.isArray(v) && typeof v[i] === 'string' ? (v[i] as string).slice(0, 60) : `${prefix} ${i + 1}`));
+    const rh = Math.min(600, Math.max(60, num(r.rh, 140)));
+    return {
+      ...base, kind: 'table', title: String(r.title ?? '').slice(0, 80), color: hex6(r.color) || '#64748B', rows, cols,
+      cw: Math.min(600, Math.max(120, num(r.cw, 230))), rh,
+      colLabels: labels(r.colLabels, cols, 'Column'), rowLabels: labels(r.rowLabels, rows, 'Row'),
+      showRowLabels: !!r.showRowLabels,
+      rowH: Array.from({ length: rows }, (_, i) => (Array.isArray(r.rowH) && typeof r.rowH[i] === 'number' ? Math.max(rh, r.rowH[i] as number) : rh))
+    };
   }
   if (r.kind === 'text') return { ...base, kind: 'text', ...cleanText(r, 20) };
   if (r.kind === 'note' || r.kind === undefined) {
@@ -133,6 +160,17 @@ export function migrate(raw: unknown): BoardsData | null {
     const rawItems = Array.isArray(b.items) ? b.items : Array.isArray(b.notes) ? (b.notes as unknown[]).map((n) => ({ kind: 'note', ...(n as object) })) : [];
     const items = rawItems.map(cleanItem).filter((i): i is Item => i !== null);
     const ids = new Set(items.map((i) => i.id));
+    const holders = new Map(items.filter((i) => i.kind === 'frame' || i.kind === 'table').map((i) => [i.id, i]));
+    for (const it of items) {
+      const p = it.parent ? holders.get(it.parent) : undefined;
+      if (!p || it.kind === 'frame' || it.kind === 'table') {
+        it.parent = null;
+        it.cell = null;
+      } else if (p.kind === 'table') {
+        const c = it.cell ?? [0, 0];
+        it.cell = [Math.min(c[0], p.rows - 1), Math.min(c[1], p.cols - 1)];
+      } else it.cell = null;
+    }
     const links: Link[] = (Array.isArray(b.links) ? b.links : [])
       .map((l: Record<string, unknown>) => ({ id: String(l?.id ?? uid()), from: String(l?.from), to: String(l?.to) }))
       .filter((l: Link) => ids.has(l.from) && ids.has(l.to));

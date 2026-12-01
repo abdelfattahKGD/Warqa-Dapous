@@ -1,7 +1,7 @@
 import './platform';
 import { app, hooks, mergeSettings, migrate, newBoard, uid, COLORS } from './store';
 import { setLang, t } from './i18n';
-import { addImageFile, addNote, addTextBox, loadBoard, mode, removeItem, resetView, sel, deleteLink, setLinkMode, zoomCenter } from './canvas';
+import { addBranch, addFrame, addImageFile, addNote, addTable, addTextBox, addTree, loadBoard, mode, removeItem, resetView, sel, deleteLink, setLinkMode, zoomCenter } from './canvas';
 import { editingId, stopEdit } from './editor';
 import { detectFonts } from './fonts';
 import { renderPanel } from './panel';
@@ -37,6 +37,10 @@ async function main(): Promise<void> {
 
   $('addNote').onclick = () => addNote();
   $('addText').onclick = () => addTextBox();
+  $('addFrame').onclick = () => addFrame(false);
+  $('addDrawer').onclick = () => addFrame(true);
+  $('addTable').onclick = () => addTable();
+  $('addTree').onclick = () => addTree();
   $('addImage').onclick = () => $('imgInput').click();
   ($('imgInput') as HTMLInputElement).onchange = async (e) => {
     const input = e.target as HTMLInputElement;
@@ -63,6 +67,9 @@ async function main(): Promise<void> {
     if (k === 'n') {
       e.preventDefault();
       addNote();
+    } else if (e.key === 'Tab' && sel.id) {
+      e.preventDefault();
+      addBranch(sel.id);
     } else if (k === 't') {
       e.preventDefault();
       addTextBox();

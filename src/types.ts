@@ -6,6 +6,8 @@ export interface BaseItem {
   h: number;
   pinned: boolean;
   zi: number;
+  parent: string | null; // id of the frame / table that holds this item
+  cell: [number, number] | null; // [row, column] when the parent is a table
 }
 export type Shape = 'rect' | 'rounded' | 'circle' | 'cloud' | 'bubble' | 'diamond' | 'hexagon' | 'fold';
 export type HAlign = 'start' | 'center' | 'end';
@@ -38,8 +40,34 @@ export interface ImageItem extends BaseItem {
   ar: number; // height / width
   src: string; // data: URL
 }
-export type Item = NoteItem | TextItem | ImageItem;
+export type Layout = 'none' | 'row' | 'column' | 'grid';
+export interface FrameItem extends BaseItem {
+  kind: 'frame';
+  title: string;
+  color: string;
+  dashed: boolean;
+  layout: Layout;
+  gap: number;
+  collapsible: boolean; // true = drawer
+  open: boolean;
+  openH: number; // height to restore when a drawer is opened
+}
+export interface TableItem extends BaseItem {
+  kind: 'table';
+  title: string;
+  color: string;
+  rows: number;
+  cols: number;
+  cw: number; // column width
+  rh: number; // minimum row height
+  colLabels: string[];
+  rowLabels: string[];
+  showRowLabels: boolean;
+  rowH: number[]; // computed from content
+}
+export type Item = NoteItem | TextItem | ImageItem | FrameItem | TableItem;
 export type TextLike = NoteItem | TextItem;
+export type Container = FrameItem | TableItem;
 
 export interface Link {
   id: string;
